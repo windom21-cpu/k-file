@@ -102,3 +102,80 @@ def test_corrupt_image_returns_error(tmp_path):
     f.write_bytes(b"not a real png")
     r = _load_preview(f, 10)
     assert r.kind == "error"
+
+
+# ───────── 横長 PDF でのスクロールバー振動フリーズ (2026-12-10) ─────────
+
+
+def _landscape_pdf(pages: int = 2, w: int = 960, h: int = 540) -> bytes:
+    """白紙の横長ページだけを持つ最小 PDF を組み立てる (外部ライブラリ不要)。"""
+    objs = [b"<</Type/Catalog/Pages 2 0 R>>"]
+    kids = b" ".join(b"%d 0 R" % (3 + i) for i in range(pages))
+    objs.append(b"<</Type/Pages/Count %d/Kids[%s]>>" % (pages, kids))
+    for _ in range(pages):
+        objs.append(b"<</Type/Page/Parent 2 0 R/MediaBox[0 0 %d %d]>>" % (w, h))
+    out = bytearray(b"%PDF-1.4\n")
+    offsets = []
+    for i, body in enumerate(objs, start=1):
+        offsets.append(len(out))
+        out += b"%d 0 obj\n" % i + body + b"\nendobj\n"
+    xref = len(out)
+    out += b"xref\n0 %d\n0000000000 65535 f \n" % (len(objs) + 1)
+    for off in offsets:
+        out += b"%010d 00000 n \n" % off
+    out += b"trailer\n<</Size %d/Root 1 0 R>>\nstartxref\n%d\n%%%%EOF\n" % (
+        len(objs) + 1, xref,
+    )
+    return bytes(out)
+
+
+def test_landscape_pdf_does_not_oscillate_scrollbar(tmp_path):
+    """横長 PDF + FitToWidth で縦スクロールバーが出たり消えたりを無限に
+    繰り返し、メインスレッドが戻らなくなる不具合の回帰テスト。
+
+    ペイン幅を 1px ずつ動かし、PDF ビューの viewport が 1 回の幅変更で
+    何度もリサイズされない (= 振動していない) ことを確認する。修正前は
+    高さ 800 で幅 650 付近から 1 万回規模のリサイズが発生し、その先でハングした。
+    """
+    from PySide6.QtCore import QEvent, QEventLoop, QObject, Qt
+    from PySide6.QtPdf import QPdfDocument
+    from PySide6.QtWidgets import QApplication
+
+    from src.ui.preview_pane import PreviewPane, _LoadResult
+
+    app = QApplication.instance()
+    pane = PreviewPane()
+    view = pane._pdf_view
+    assert view.verticalScrollBarPolicy() == Qt.ScrollBarPolicy.ScrollBarAlwaysOn
+    assert (
+        view.horizontalScrollBarPolicy() == Qt.ScrollBarPolicy.ScrollBarAlwaysOff
+    )
+
+    class _Counter(QObject):
+        n = 0
+
+        def eventFilter(self, obj, event):  # noqa: N802 (Qt override)
+            if event.type() == QEvent.Type.Resize:
+                _Counter.n += 1
+            return False
+
+    counter = _Counter()
+    view.viewport().installEventFilter(counter)
+
+    pane.resize(600, 800)
+    pane.show()
+    p = tmp_path / "landscape.pdf"
+    pane._render_pdf(_LoadResult(1, p, "pdf", pdf_bytes=_landscape_pdf()))
+    assert pane._pdf_doc.status() == QPdfDocument.Status.Ready
+    app.processEvents(QEventLoop.ProcessEventsFlag.AllEvents, 50)
+
+    try:
+        for width in range(600, 720):
+            _Counter.n = 0
+            pane.resize(width, 800)
+            app.processEvents(QEventLoop.ProcessEventsFlag.AllEvents, 20)
+            assert _Counter.n < 20, f"幅 {width}px でスクロールバーが振動"
+    finally:
+        pane.clear()
+        pane.close()
+        pane.deleteLater()

@@ -315,6 +315,20 @@ class PreviewPane(QWidget):
         self._pdf_view.setDocument(self._pdf_doc)
         self._pdf_view.setPageMode(QPdfView.PageMode.MultiPage)
         self._pdf_view.setZoomMode(QPdfView.ZoomMode.FitToWidth)
+        # スクロールバーの表示/非表示を固定する (フリーズ対策, 2026-12-10)。
+        # FitToWidth は「ビューポート幅 → 拡大率 → 文書の高さ」が連動するため、
+        # 既定の AsNeeded だと横長ページ (PowerPoint 出力の 16:9 等) で
+        # 「バー無しだと高さが溢れる → バーを出す → 幅が減って縮小され収まる →
+        #  バーを消す → 幅が戻ってまた溢れる …」が Qt 内部で無限に回り、
+        # メインスレッドが戻らなくなる (ペイン寸法が境界に嵌った時だけ発生)。
+        # 縦バーを常時表示にすればビューポート幅がバーの有無で変わらず、
+        # この連鎖が起きない。横バーは FitToWidth では不要なので常時非表示。
+        self._pdf_view.setVerticalScrollBarPolicy(
+            Qt.ScrollBarPolicy.ScrollBarAlwaysOn
+        )
+        self._pdf_view.setHorizontalScrollBarPolicy(
+            Qt.ScrollBarPolicy.ScrollBarAlwaysOff
+        )
         self._navigator = self._pdf_view.pageNavigator()
         self._navigator.currentPageChanged.connect(
             lambda _page: self._update_page_bar()
