@@ -130,7 +130,7 @@ class MainWindow(QMainWindow):
         root_layout.setContentsMargins(0, 0, 0, 0)
         root_layout.setSpacing(0)
 
-        self.title_bar = TitleBar(self)
+        self.title_bar = TitleBar(self, top_resize=False)
         root_layout.addWidget(self.title_bar)
 
         # macOS では親なし QMenuBar が画面最上部のグローバルメニューバーへ移動して
@@ -220,10 +220,10 @@ class MainWindow(QMainWindow):
 
         self.setCentralWidget(root)
 
-        # 全辺/全角リサイズグリップ (Frameless 用)。上辺・左上隅は TitleBar が
-        # 担当するので、ここでは左/右/下の辺 + 左下/右下の隅を縁に重ねる。
+        # 全辺/全角リサイズグリップ (Frameless 用)。四辺 + 四隅を縁に重ね、
+        # 中身は Win95 のサイズ変更枠の分 (4px) だけ内側へ寄せる。
         # resizeEvent で reposition して縁に追従させる。
-        self._resize_grips = ResizeGrips(self, top_inset=self.title_bar.height())
+        self._resize_grips = ResizeGrips(self)
 
         # F2: フォーカスのあるペインで選択中ファイル/フォルダの rename
         # (Windows 標準。Inbox / 中央 どちらでも動く)

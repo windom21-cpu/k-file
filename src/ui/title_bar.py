@@ -4,9 +4,10 @@ FramelessWindowHint 下で、Win95 風の細い紺色タイトルバーを自前
 - タイトル文字 (左)
 - 最小化 / 最大化 / × ボタン (右、各 14×12px)
 - ドラッグでウインドウ移動 (startSystemMove で Wayland 対応)
-- 上端 _RESIZE_MARGIN px は「上辺リサイズ」帯 (左上隅 / 右上隅も判定)。
-  ResizeGrips が担当する上辺・左上隅をここで補う (× ボタンに overlay を
-  被せないため、上側だけタイトルバー自身がリサイズを処理する)
+- top_resize=True のとき、上端 _RESIZE_MARGIN px は「上辺リサイズ」帯
+  (左上隅 / 右上隅も判定)。メインウインドウは四辺四隅とも ResizeGrips が
+  担当するので False を渡す (帯が残ると、矢印カーソルの出ない場所で
+  移動のつもりがリサイズになる)。ダイアログは従来どおり True
 - ダブルクリックで最大化トグル
 - アクティブ / 非アクティブで背景色変化 (QSS の `[inactive=true]` 属性切替)
 """
@@ -27,9 +28,15 @@ _RESIZE_MARGIN = 6
 
 
 class TitleBar(QWidget):
-    def __init__(self, parent: QWidget, minimal: bool = False) -> None:
-        """minimal=True でダイアログ用 (最小化/最大化を出さず × ボタンのみ)。"""
+    def __init__(
+        self, parent: QWidget, minimal: bool = False, top_resize: bool = True
+    ) -> None:
+        """minimal=True でダイアログ用 (最小化/最大化を出さず × ボタンのみ)。
+
+        top_resize=False で上端のリサイズ帯を無効化 (全面がウインドウ移動)。
+        """
         super().__init__(parent)
+        self._top_resize = top_resize
         self.setObjectName("titleBar")
         # メニューバーと高さを揃える (22px)。中身のボタンは QSS 側で 18px。
         self.setFixedHeight(22)
@@ -103,7 +110,7 @@ class TitleBar(QWidget):
 
     def _resize_edges(self, pos) -> Qt.Edge | None:
         """ホバー位置が上辺リサイズ帯なら掴む辺を返す (それ以外は None)。"""
-        if pos.y() > _RESIZE_MARGIN:
+        if not self._top_resize or pos.y() > _RESIZE_MARGIN:
             return None
         edges = Qt.Edge.TopEdge
         if pos.x() <= _RESIZE_MARGIN:

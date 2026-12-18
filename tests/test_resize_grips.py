@@ -19,6 +19,7 @@ from PySide6.QtWidgets import QApplication, QWidget  # noqa: E402
 from src.ui.resize_grips import (  # noqa: E402
     ResizeGrips,
     _CORNER,
+    _FRAME_MARGIN,
     _MARGIN,
     _WindowFrame,
 )
@@ -35,30 +36,45 @@ def test_reposition_places_grips_along_edges():
     host.resize(1000, 700)
     host.show()
     assert not host.isMaximized()
-    g = ResizeGrips(host, top_inset=22)
+    g = ResizeGrips(host)
     g.reposition()
 
-    m, c, t = _MARGIN, _CORNER, 22
+    m, c = _MARGIN, _CORNER
     w, h = host.width(), host.height()
-    # 左右辺はタイトルバー下 (y=t) から下隅の手前まで。
-    assert g.left.geometry().getRect() == (0, t, m, h - t - c)
-    assert g.right.geometry().getRect() == (w - m, t, m, h - t - c)
-    # 下辺は左右の隅を除いた幅。
+    # 左右辺は上隅の下から下隅の手前まで。
+    assert g.left.geometry().getRect() == (0, c, m, h - 2 * c)
+    assert g.right.geometry().getRect() == (w - m, c, m, h - 2 * c)
+    # 上辺 / 下辺は左右の隅を除いた幅。
+    assert g.top.geometry().getRect() == (c, 0, w - 2 * c, m)
     assert g.bottom.geometry().getRect() == (c, h - m, w - 2 * c, m)
-    # 左下 / 右下の隅。
+    # 左下 / 右下の隅 (正方形)。
     assert g.bottom_left.geometry().getRect() == (0, h - c, c, c)
     assert g.bottom_right.geometry().getRect() == (w - c, h - c, c, c)
+    # 左上 / 右上の隅は L 字 (横腕 + 縦腕)。枠の帯 (厚み m) からはみ出さない
+    # = タイトルバーのアイコン / × ボタンに被らない。
+    assert g.top_left_h.geometry().getRect() == (0, 0, c, m)
+    assert g.top_left_v.geometry().getRect() == (0, m, m, c - m)
+    assert g.top_right_h.geometry().getRect() == (w - c, 0, c, m)
+    assert g.top_right_v.geometry().getRect() == (w - m, m, m, c - m)
     assert all(x.isVisible() for x in g._grips)
 
 
 def test_grip_edges_and_cursors():
     _app()
     host = QWidget()
-    g = ResizeGrips(host, top_inset=22)
+    g = ResizeGrips(host)
     E, C = Qt.Edge, Qt.CursorShape
     assert g.left._edges == E.LeftEdge
     assert g.right._edges == E.RightEdge
+    assert g.top._edges == E.TopEdge
     assert g.bottom._edges == E.BottomEdge
+    for x in (g.top_left_h, g.top_left_v):
+        assert x._edges == (E.TopEdge | E.LeftEdge)
+        assert x.cursor().shape() == C.SizeFDiagCursor            # "\\"
+    for x in (g.top_right_h, g.top_right_v):
+        assert x._edges == (E.TopEdge | E.RightEdge)
+        assert x.cursor().shape() == C.SizeBDiagCursor            # "/"
+    assert g.top.cursor().shape() == C.SizeVerCursor
     assert g.bottom_left._edges == (E.BottomEdge | E.LeftEdge)
     assert g.bottom_right._edges == (E.BottomEdge | E.RightEdge)
     assert g.left.cursor().shape() == C.SizeHorCursor
@@ -72,7 +88,7 @@ def test_reposition_hides_grips_when_maximized():
     host = QWidget()
     host.resize(800, 600)
     host.showMaximized()
-    g = ResizeGrips(host, top_inset=22)
+    g = ResizeGrips(host)
     g.reposition()
     if host.isMaximized():  # offscreen でも基本 True になる
         assert all(not x.isVisible() for x in g._grips)
@@ -81,7 +97,7 @@ def test_reposition_hides_grips_when_maximized():
 def test_window_frame_created_and_mouse_transparent():
     _app()
     host = QWidget()
-    g = ResizeGrips(host, top_inset=22)
+    g = ResizeGrips(host)
     assert isinstance(g.frame, _WindowFrame)
     # マウス透過 = グリップ/中身の操作・リサイズを妨げない。
     assert g.frame.testAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
@@ -138,3 +154,36 @@ def test_titlebar_top_edge_detection():
     assert tb._resize_edges(QPoint(tb.width() - 1, 1)) == (E.TopEdge | E.RightEdge)
     # 帯の外 (= ここを掴むと移動): None。
     assert tb._resize_edges(QPoint(200, margin + 5)) is None
+
+
+def test_frame_margin_reserved_and_dropped_when_maximized():
+    """中身をサイズ変更枠の分だけ内側へ寄せる (最大化中は 0)。
+
+    2026-12-18 追加。グリップが × ボタンやスクロールバーに重なって「縁を掴んだ
+    つもりが別の物が反応する」のを防ぐため、枠の帯を中身と分ける。
+    """
+    _app()
+    host = QWidget()
+    host.resize(800, 600)
+    host.show()
+    g = ResizeGrips(host)
+    f = _FRAME_MARGIN
+    mg = host.contentsMargins()
+    assert (mg.left(), mg.top(), mg.right(), mg.bottom()) == (f, f, f, f)
+    host.showMaximized()
+    g.reposition()
+    if host.isMaximized():
+        mg = host.contentsMargins()
+        assert (mg.left(), mg.top(), mg.right(), mg.bottom()) == (0, 0, 0, 0)
+
+
+def test_titlebar_top_resize_can_be_disabled():
+    """メインウインドウ用: 上端帯を無効化するとどこを掴んでも移動になる。"""
+    _app()
+    host = QWidget()
+    host.resize(400, 300)
+    tb = TitleBar(host, top_resize=False)
+    tb.resize(400, 22)
+    assert tb._resize_edges(QPoint(200, 1)) is None
+    assert tb._resize_edges(QPoint(1, 1)) is None
+    assert tb._resize_edges(QPoint(tb.width() - 1, 1)) is None

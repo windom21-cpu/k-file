@@ -1,7 +1,7 @@
 """Frameless ウインドウ用 リサイズグリップ (全辺・全角対応)
 
 QSizeGrip は右下角しか掴めない。Win95 風 Frameless ウインドウの見た目を
-保ったまま、左/右/下の辺と左下/右下の隅からもリサイズできるよう、
+保ったまま、四辺と四隅のどこからでもリサイズできるよう、
 ウインドウ縁に「透明な細いグリップ widget」を重ねる。
 
 - 各グリップは専用のリサイズカーソル (↔ / ↕ / ⤡ / ⤢) を表示
@@ -10,9 +10,15 @@ QSizeGrip は右下角しか掴めない。Win95 風 Frameless ウインドウ�
 - native API が使えない環境ではフレームジオメトリを直接いじる手動リサイズに
   フォールバック
 
-上辺と左上隅は TitleBar が自前で処理する (× ボタンに被せないため、ここでは
-左/右/下の辺と左下/右下の隅のみを担当する)。親ウインドウの resizeEvent から
-`reposition()` を呼んで縁に追従させる。
+ウインドウの中身は `_FRAME_MARGIN` px だけ内側へ寄せ、その帯を本物の Win95 と
+同じ「サイズ変更枠」にする (2 段ベベル 2px + 灰色の面 2px)。グリップはこの枠の
+上に載るので、タイトルバーの × ボタンや右端のスクロールバーとほぼ重ならず、
+「縁を掴んだつもりが別の物が反応する」事故を防げる。上辺・上の両隅も他の辺と
+同じ overlay グリップで処理する (以前は TitleBar 任せで、矢印カーソルが出ず
+移動や × ボタンが反応していた)。上の両隅は L 字 (横腕 + 縦腕) にして、
+タイトルバーのアイコンやボタンに被せない。
+
+親ウインドウの resizeEvent から `reposition()` を呼んで縁に追従させる。
 """
 from __future__ import annotations
 
@@ -23,6 +29,9 @@ from PySide6.QtWidgets import QWidget
 # 辺グリップの厚み (px) と 隅グリップの一辺 (px)。
 _MARGIN = 6
 _CORNER = 16
+# ウインドウの中身を内側へ寄せる幅 (px) = Win95 のサイズ変更枠の太さ。
+# 外枠ベベル 2px + 灰色の面 2px。最大化中は 0 (本物も枠は画面外へ出る)。
+_FRAME_MARGIN = 4
 
 # Win95/98 風 raised ウインドウ外枠の色 (古典 3D システムカラー)。
 # 本物の窓枠は「外側 1px + 内側 1px」の 2 段ベベルで、片側 1 色のベタ塗りでは
@@ -132,39 +141,38 @@ class _ResizeGrip(QWidget):
 
 
 class ResizeGrips:
-    """Frameless ウインドウに左/右/下の辺 + 左下/右下の隅グリップを取り付ける。
+    """Frameless ウインドウの四辺 + 四隅にリサイズグリップを取り付ける。
 
-    上辺・左上隅は TitleBar 側で処理するため、`top_inset` (= タイトルバー高さ)
-    の分だけ左右辺グリップを下げ、タイトルバーや × ボタンに被らないようにする。
+    あわせてウインドウの contentsMargins を `_FRAME_MARGIN` にして、グリップの
+    載る「サイズ変更枠」を確保する (最大化中は 0)。
     """
 
-    def __init__(self, window: QWidget, top_inset: int = 0) -> None:
+    def __init__(self, window: QWidget) -> None:
         self._window = window
-        self._top_inset = top_inset
+        E, C = Qt.Edge, Qt.CursorShape
         # ウインドウ全体の外枠 (常時表示・最前面・マウス透過)。
         self.frame = _WindowFrame(window)
-        self.left = _ResizeGrip(
-            window, Qt.Edge.LeftEdge, Qt.CursorShape.SizeHorCursor
-        )
-        self.right = _ResizeGrip(
-            window, Qt.Edge.RightEdge, Qt.CursorShape.SizeHorCursor
-        )
-        self.bottom = _ResizeGrip(
-            window, Qt.Edge.BottomEdge, Qt.CursorShape.SizeVerCursor
-        )
+        self.left = _ResizeGrip(window, E.LeftEdge, C.SizeHorCursor)
+        self.right = _ResizeGrip(window, E.RightEdge, C.SizeHorCursor)
+        self.top = _ResizeGrip(window, E.TopEdge, C.SizeVerCursor)
+        self.bottom = _ResizeGrip(window, E.BottomEdge, C.SizeVerCursor)
         self.bottom_left = _ResizeGrip(
-            window,
-            Qt.Edge.BottomEdge | Qt.Edge.LeftEdge,
-            Qt.CursorShape.SizeBDiagCursor,  # "/" 方向
+            window, E.BottomEdge | E.LeftEdge, C.SizeBDiagCursor  # "/" 方向
         )
         self.bottom_right = _ResizeGrip(
-            window,
-            Qt.Edge.BottomEdge | Qt.Edge.RightEdge,
-            Qt.CursorShape.SizeFDiagCursor,  # "\" 方向
+            window, E.BottomEdge | E.RightEdge, C.SizeFDiagCursor  # "\" 方向
         )
+        # 上の両隅は L 字: 横腕 (_h) と縦腕 (_v) の 2 枚で 1 つの隅を成す。
+        tl, tr = E.TopEdge | E.LeftEdge, E.TopEdge | E.RightEdge
+        self.top_left_h = _ResizeGrip(window, tl, C.SizeFDiagCursor)   # "\"
+        self.top_left_v = _ResizeGrip(window, tl, C.SizeFDiagCursor)
+        self.top_right_h = _ResizeGrip(window, tr, C.SizeBDiagCursor)  # "/"
+        self.top_right_v = _ResizeGrip(window, tr, C.SizeBDiagCursor)
         self._grips = [
-            self.left, self.right, self.bottom,
+            self.left, self.right, self.top, self.bottom,
             self.bottom_left, self.bottom_right,
+            self.top_left_h, self.top_left_v,
+            self.top_right_h, self.top_right_v,
         ]
         self.reposition()
 
@@ -172,22 +180,31 @@ class ResizeGrips:
         """ウインドウ縁に沿ってグリップ・外枠を再配置 (resizeEvent から呼ぶ)。"""
         w = self._window.width()
         h = self._window.height()
-        t = self._top_inset
         m, c = _MARGIN, _CORNER
+        maximized = self._window.isMaximized()
+        # サイズ変更枠の分だけ中身を内側へ (値が同じなら Qt 側で no-op)。
+        f = 0 if maximized else _FRAME_MARGIN
+        self._window.setContentsMargins(f, f, f, f)
         # 外枠はウインドウ全体を覆う (最大化中も縁を見せる)。
         self.frame.setGeometry(0, 0, w, h)
         self.frame.raise_()
         # 最大化中はリサイズ不可なのでグリップは隠す (カーソルの誤表示も防ぐ)。
-        if self._window.isMaximized():
+        if maximized:
             for g in self._grips:
                 g.setVisible(False)
             return
-        side_h = max(h - t - c, 0)
-        self.left.setGeometry(0, t, m, side_h)
-        self.right.setGeometry(w - m, t, m, side_h)
-        self.bottom.setGeometry(c, h - m, max(w - 2 * c, 0), m)
+        side_h = max(h - 2 * c, 0)
+        mid_w = max(w - 2 * c, 0)
+        self.left.setGeometry(0, c, m, side_h)
+        self.right.setGeometry(w - m, c, m, side_h)
+        self.top.setGeometry(c, 0, mid_w, m)
+        self.bottom.setGeometry(c, h - m, mid_w, m)
         self.bottom_left.setGeometry(0, h - c, c, c)
         self.bottom_right.setGeometry(w - c, h - c, c, c)
+        self.top_left_h.setGeometry(0, 0, c, m)
+        self.top_left_v.setGeometry(0, m, m, c - m)
+        self.top_right_h.setGeometry(w - c, 0, c, m)
+        self.top_right_v.setGeometry(w - m, m, m, c - m)
         for g in self._grips:
             g.setVisible(True)
             g.raise_()
