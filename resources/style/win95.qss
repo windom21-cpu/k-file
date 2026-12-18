@@ -296,6 +296,13 @@ QTabBar#caseTabBar::tab:selected {
     padding: 0 6px 1px 6px;
 }
 
+/* 事件タブが溢れたときの ◀ ▶ (1 つずつ左右へ送る)。Qt 既定は小さく平坦で
+ * 気づきにくいので幅を広げる (値は 2 個分の合計 = 1 個 18px)。ボタンの見た目
+ * (raised ベベル + 大きい三角) は case_pane._TabScrollButtonPainter が描く。 */
+QTabBar#caseTabBar::scroller {
+    width: 36px;
+}
+
 /* ─── サブフォルダ・Inbox フィルタタブ ─────────────────────── */
 QTabBar#filterTabBar {
     background: transparent;

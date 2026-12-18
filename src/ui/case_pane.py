@@ -20,9 +20,24 @@ import unicodedata
 from datetime import datetime
 from pathlib import Path
 
-from PySide6.QtCore import QItemSelection, QItemSelectionModel, QSize, Qt, Signal
+from PySide6.QtCore import (
+    QEvent,
+    QItemSelection,
+    QItemSelectionModel,
+    QObject,
+    QSize,
+    Qt,
+    Signal,
+)
 from PySide6.QtCore import QUrl
-from PySide6.QtGui import QDesktopServices, QDrag, QKeySequence, QShortcut
+from PySide6.QtGui import (
+    QColor,
+    QDesktopServices,
+    QDrag,
+    QKeySequence,
+    QPainter,
+    QShortcut,
+)
 from PySide6.QtWidgets import (
     QButtonGroup,
     QFrame,
@@ -39,6 +54,7 @@ from PySide6.QtWidgets import (
     QTabBar,
     QTableWidget,
     QTableWidgetItem,
+    QToolButton,
     QVBoxLayout,
     QWidget,
 )
@@ -295,6 +311,55 @@ class _DropButton(QPushButton):
             e.ignore()
 
 
+class _TabScrollButtonPainter(QObject):
+    """事件タブが溢れたときの ◀ ▶ ボタンを Win95 風に描き直す。
+
+    QTabBar 内蔵のスクロールボタン (1 クリックで 1 タブ送る) は機能としては
+    そのまま使うが、既定の描画は平坦で三角も数 px と小さく、存在に気づけない
+    (2026-12-18 ユーザー報告「タブが見切れる。◀▶ を出せないか」)。
+    Paint だけ横取りして、スクロールバーの矢印と同じ raised ボタン + 大きい
+    三角を描く。これ以上送れない側は Win95 流の彫り込み (灰 + 白影) にする。
+    """
+
+    _FACE = QColor("#C0C0C0")
+    _LIGHT = QColor("#FFFFFF")
+    _DARK = QColor("#404040")
+    _INK = QColor("#000000")
+    _INK_OFF = QColor("#808080")
+
+    def eventFilter(self, obj, e) -> bool:  # noqa: N802 (Qt override)
+        if e.type() != QEvent.Type.Paint or not isinstance(obj, QToolButton):
+            return False
+        left = obj.arrowType() == Qt.ArrowType.LeftArrow
+        down = obj.isDown()
+        p = QPainter(obj)
+        # タブの margin-top 1px と揃えて 1px 下げる。fillRect で端まで確実に塗る。
+        x0, y0, w, h = 0, 1, obj.width(), obj.height() - 1
+        p.fillRect(x0, y0, w, h, self._FACE)
+        tl, br = (self._DARK, self._LIGHT) if down else (self._LIGHT, self._DARK)
+        p.fillRect(x0, y0, w, 1, tl)
+        p.fillRect(x0, y0, 1, h, tl)
+        p.fillRect(x0, y0 + h - 1, w, 1, br)
+        p.fillRect(x0 + w - 1, y0, 1, h, br)
+        # 三角: 幅 4px・高さ 7px を 1px 幅の縦線 4 本で描く (アンチエイリアス無し
+        # = ビットマップ風)。押下中は 1px 右下へずらす。
+        cx = x0 + w // 2 + (1 if down else 0)
+        cy = y0 + h // 2 + (1 if down else 0)
+
+        def tri(dx: int, dy: int, color: QColor) -> None:
+            for i in range(4):          # i=0 が尖った先、i=3 が底辺
+                col = (cx - 2 + i) if left else (cx + 1 - i)
+                p.fillRect(col + dx, cy - i + dy, 1, 2 * i + 1, color)
+
+        if obj.isEnabled():
+            tri(0, 0, self._INK)
+        else:
+            tri(1, 1, self._LIGHT)
+            tri(0, 0, self._INK_OFF)
+        p.end()
+        return True
+
+
 class _DropTabBar(QTabBar):
     """事件タブバー: 事件起点の D&D を受け取り、クロス事件 Move のトリガとする。"""
 
@@ -302,6 +367,14 @@ class _DropTabBar(QTabBar):
         super().__init__(pane)
         self._pane = pane
         self.setAcceptDrops(True)
+        # 溢れたとき用の内蔵 ◀ ▶ ボタンを Win95 風の描画に差し替える。
+        self._scroll_painter = _TabScrollButtonPainter(self)
+        for btn in self.findChildren(QToolButton):
+            btn.installEventFilter(self._scroll_painter)
+            btn.setToolTip(
+                "前の事件タブへ送る" if btn.arrowType() == Qt.ArrowType.LeftArrow
+                else "次の事件タブへ送る"
+            )
 
     def dragEnterEvent(self, e) -> None:
         if kfile_source_of(e.mimeData()) == SRC_CASE:
