@@ -94,8 +94,39 @@ def parse_initial_paths(argv: list[str]) -> list[Path]:
         except (TypeError, ValueError):
             continue
         if p.is_dir():
-            out.append(p)
+            # 絶対パス化しておく (直後に _leave_install_dir が CWD を変えるため、
+            # 相対パスのままだと別の場所を指してしまう)
+            out.append(Path(os.path.abspath(p)))
     return out
+
+
+def _leave_install_dir(
+    install_dir: Path | None = None, fallback: Path | None = None
+) -> bool:
+    """作業フォルダ (CWD) がインストール先の中なら、外 (ホーム) へ移す。
+
+    ショートカットから起動すると Windows は CWD をインストール先
+    (`...\\Programs\\k-file`) にする。k-file から開いたアプリ (K-PDF3 / PDF ビューア /
+    Word 等) はこの CWD を **継承して開いている間ずっとフォルダを掴み続ける** ため、
+    自動アップデートの「旧フォルダ退避 (rename)」が「別のプロセスで使用中」で失敗し、
+    旧版のまま起動し直す → また更新を求められる、の無限ループになった
+    (2026-12-18〜21 実機、v1.3.1→v1.3.2)。起動直後に CWD を外へ出して根を断つ。
+
+    配布版 (frozen) でのみ作動。移動したら True。
+    """
+    if install_dir is None:
+        if not getattr(sys, "frozen", False):
+            return False
+        install_dir = Path(sys.executable).parent
+    try:
+        cwd = Path.cwd().resolve()
+        inst = install_dir.resolve()
+        if cwd != inst and inst not in cwd.parents:
+            return False
+        os.chdir(fallback if fallback is not None else Path.home())
+        return True
+    except OSError:
+        return False
 
 
 def _apply_ui_scale() -> None:
@@ -147,6 +178,8 @@ def main() -> int:
     app.setWindowIcon(_app_icon())  # タスクバー / Alt+Tab / 自作タイトルバー用
 
     initial_paths = parse_initial_paths(sys.argv)
+    # 引数の絶対パス化が済んでから CWD をインストール先の外へ (更新失敗ループ対策)
+    _leave_install_dir()
 
     # 単一インスタンス + IPC (M6b): 既存 primary プロセスがあればそこへ
     # パスを送って自分は終了する。K-SystemZ から「フォルダを開く」を連打

@@ -246,6 +246,15 @@ def default_updates_dir() -> Path:
     return Path.home() / ".config" / "k-file" / "updates"
 
 
+# 旧フォルダを退避できなかった (= 何かがインストール先を掴んでいる) ときの案内
+UPDATE_BLOCKED_MESSAGE = (
+    "k-file のフォルダを他のアプリが使用中のため、更新できませんでした。\n\n"
+    "k-file から開いたアプリ (K-PDF3・PDF ビューア・Word など) を\n"
+    "すべて閉じてから、もう一度 [更新...] を押してください。\n\n"
+    "(いまは更新前の版を起動し直します)"
+)
+
+
 def _ps_quote(value: str) -> str:
     """PowerShell の単一引用符リテラルに安全に埋める ('' で ' をエスケープ)。"""
     return "'" + value.replace("'", "''") + "'"
@@ -317,12 +326,30 @@ def write_updater_script(
         "-and (Get-Date) -lt $deadline) { Start-Sleep -Milliseconds 400 }",
         "Log 'wait done'",
         # 前回の .old が残っていれば掃除 → 現フォルダを .old にリネーム
-        "try {",
-        "  if (Test-Path -LiteralPath $old) { "
+        # rename は一時的な掴み (ウイルス対策ソフトの走査等) に備えて数回やり直す
+        "$renamed = $false",
+        "for ($i = 0; $i -lt 5 -and -not $renamed; $i++) {",
+        "  try {",
+        "    if (Test-Path -LiteralPath $old) { "
         "Remove-Item -LiteralPath $old -Recurse -Force }",
-        f"  Rename-Item -LiteralPath $install -NewName {q_old_leaf} -ErrorAction Stop",
-        "} catch {",
-        '  Log "ERROR rename failed: $_"',
+        f"    Rename-Item -LiteralPath $install -NewName {q_old_leaf} -ErrorAction Stop",
+        "    $renamed = $true",
+        "  } catch {",
+        '    Log "ERROR rename failed: $_"',
+        "    Start-Sleep -Seconds 1",
+        "  }",
+        "}",
+        "if (-not $renamed) {",
+        # 黙って旧版に戻すと「更新しても更新しても求められる」無限ループに見える
+        # (2026-12 実機)。理由と対処を必ず表示してから旧版を起動し直す。
+        "  try {",
+        "    Add-Type -AssemblyName System.Windows.Forms",
+        "    $owner = New-Object System.Windows.Forms.Form -Property @{TopMost=$true}",
+        "    [void][System.Windows.Forms.MessageBox]::Show($owner, "
+        + _ps_quote(UPDATE_BLOCKED_MESSAGE)
+        + ", 'k-file アップデート')",
+        "    $owner.Dispose()",
+        '  } catch { Log "ERROR message box: $_" }',
         # フォルダ無傷 → 旧版を起動し直してユーザーを取り残さない
         "  Start-Process -FilePath $exe",
         "  exit",

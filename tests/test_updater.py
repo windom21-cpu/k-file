@@ -190,6 +190,9 @@ def test_write_updater_script_creates_file(tmp_path: Path):
     assert "rename failed" in content
     assert "rolling back" in content
     assert "updater.log" in content
+    # ④ rename 失敗を黙って旧版に戻さない (更新ループに見えるため必ず案内を出す)
+    assert "MessageBox" in content
+    assert "他のアプリが使用中" in content
 
 
 def test_write_updater_script_custom_path(tmp_path: Path):
