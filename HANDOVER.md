@@ -7,7 +7,19 @@
 
 ## 現状サマリ
 
-> ### ✅ `v1.3.2` 正式リリース済 (2026-12-18)。ウインドウの縁の掴み直し + 事件タブの ◀ ▶
+> ### ✅ `v1.3.3` 正式リリース済 (2026-12-21)。「更新しても更新しても求められる」ループの根治
+> v1.3.3 = **自動アップデートの失敗ループ修正 1 点のみ**。ユーザー報告「更新しても更新しても
+> 1.3.2 の更新を求められる」(Win 機)。原因 = **k-file から開いたアプリ (実例: K-PDF3) が、
+> k-file のインストール先を作業フォルダ (CWD) として継承し、開いている間ずっと掴む** → updater の
+> 旧フォルダ rename が「別のプロセスで使用中」で失敗 → **黙って旧版を起動し直す** → また更新を
+> 求められる。①起動直後に CWD をインストール先の外 (ホーム) へ移す ②rename を 5 回までやり直し、
+> 駄目なら理由と対処を案内してから旧版に戻す (ADR-52)。CI 全緑・repo の latest・アセット 5 点。
+> **⚠ 修正は新しい版にしか乗らない**: v1.3.2 以前 → v1.3.3 への更新の 1 回だけは、**K-PDF3 など
+> k-file から開いたアプリを全部閉じてから** [更新...] を押す必要がある (2026-12-21 時点、Win 機は
+> まだ v1.3.1 のまま = ユーザーがこの手順で上げる予定)。**実機確認は未実施** (v1.3.3 に上がること /
+> 次の版で K-PDF3 を開いたまま更新が通ること / 案内ダイアログの実表示)。詳細 §8 2026-12-21 セッション。
+>
+> ### (前版) `v1.3.2` 正式リリース (2026-12-18)。ウインドウの縁の掴み直し + 事件タブの ◀ ▶
 > v1.3.2 = ユーザー報告 2 点の修正。①**ウインドウの上下を縮めようとすると、矢印 (↕) は出ているのに
 > ウインドウが移動してしまう** (上辺だけタイトルバー任せで、カーソル表示と実際の動作が食い違って
 > いた) → 四辺四隅すべてを掴み専用の overlay グリップに統一し、周囲に **Win95 風のサイズ変更枠 4px**
@@ -33,7 +45,8 @@
 > Win 機はいつも通り更新バナー → [更新...] で v1.3.0 へ。**Win 実機での見た目・操作確認は未実施**
 > (設定ダイアログのクイック起動一覧 / F キーバーの表示名の収まり / Shift 段の切替)。
 >
-> **🔴 次回セッションでやること**: Mac 実機 (v1.2.1) で **最新版 (v1.3.2) へのアプリ内
+> **🔴 次回セッションでやること**: ①Win 機が v1.3.3 に上がったか確認 (上がらなければ
+> `%APPDATA%\k-file\updates\updater.log` を見る) ②Mac 実機 (v1.2.1) で **最新版 (v1.3.3) へのアプリ内
 > 自動アップデートが実際に動くか**を `docs/MAC.md` の「Phase 3 チェックリスト」に
 > 沿って確認する (バナー表示 → DL → `ditto` 差し替え → 再起動適用 → Gatekeeper
 > 警告なしで再起動、まで通しで。**Mac のアプリ内自動更新はこれが初の実機通し**。
@@ -42,7 +55,8 @@
 > **📋 将来の課題 (2026-08-29 棚卸し)** は §8 冒頭「将来の課題」を参照 (A 足元 / B K-SystemZ 連携 /
 > C 単体拡張 / D やらないもの。推奨順 A-1 → B-1 → B-2 → C-1)。
 
-- **現在地: `v1.3.2` 正式版を出荷 (2026-12-18)。ウインドウの縁の掴み直し + 事件タブの ◀ ▶。** ①ユーザー報告「ウインドウサイズを変更する掴みがうまくできない」。聞き取りで **Win 機 / 上辺と四隅 / 別の物が反応する**、最大の難点は「**上下を小さくしようとすると矢印は変わるのにウインドウが移動する**」と判明。原因は上辺だけ `TitleBar` が自前判定していたこと (ADR-32 の構成): ↕ カーソルは上端 6px に入った時に付くが、子の `QLabel` (タイトル文字) の上へ降りると TitleBar に move が届かず**カーソルが ↕ のまま残る**。一方 press は位置で判定するので 6px より下では `startSystemMove` = 移動になる。右上隅は掴む場所自体が無く (ADR-32 で非対応と割り切り) × ボタンが反応、左上隅は 6×6px しか無かった。修正 (`a7d7639`、ADR-50): `ResizeGrips` に上辺 + 上の両隅 (L 字 2 枚ずつ) を追加して**四辺四隅を overlay グリップに統一** (グリップ = 固定カーソル + その場で press を受ける widget なので、表示と動作が食い違い得ない)。あわせて `QMainWindow.setContentsMargins(4)` で**中身を 4px 内側へ寄せ**、その帯を Win95 のサイズ変更枠 (ベベル 2px + 灰色面 2px) にした = グリップ (厚み 6px) が × ボタン (y≥6, 右端 ≤ w-6) に一切重ならず、右端スクロールバーとの重なりも 6→2px。最大化中は margin 0 + グリップ非表示。メインウインドウは `TitleBar(self, top_resize=False)` で全面移動専用。**ダイアログ (設定/履歴/事件を開く等) の TitleBar は従来どおり上端リサイズ帯あり** — 同じ食い違いが起こり得るが、ユーザー判断で「いじらなくていい」(2026-12-18) ②ユーザー要望「事件をたくさん開くとタブが見切れる。溢れたら ◀▶ で 1 つずつ動かしたい」。`QTabBar` 内蔵のスクロールボタンは M5 期から有効 (`setUsesScrollButtons(True)`) だったが、幅 16px の平坦な灰色に数 px の三角で、無効側はほぼ見えず**存在に気づけなかった**のが実態。修正 (`68a9985`、ADR-51): `case_pane._TabScrollButtonPainter` (event filter) で内蔵ボタンの Paint だけ横取りし、raised ベベル + 幅 4×高さ 7px の黒三角 (無効側は灰 + 白影の彫り込み、押下で sunken) を描く。幅は QSS `QTabBar#caseTabBar::scroller { width: 36px }` (= 2 個合計、1 個 18px)。1 クリック 1 タブ送り・溢れた時だけ表示は Qt 標準のまま。ツールチップ付き。テスト 217→223 (`test_resize_grips.py` +2、`test_case_tab_scroll.py` 新規 4)。bump `cc154e4` → tag `v1.3.2` → CI 全緑・latest・アセット 5 点。**実機確認は Win / Mac とも未実施。**
+- **現在地: `v1.3.3` 正式版を出荷 (2026-12-21)。自動アップデート失敗ループの根治。** ユーザー報告「更新しても更新しても 1.3.2 の更新を求められる」(Win 機)。`%APPDATA%\k-file\updates\updater.log` に 12/18・12/21×2 の計 3 回 `ERROR rename failed: ファイルが別のプロセスで使用されているため…` が残っており、全プロセスの CWD を調べると **12/21 12:51 起動の K-PDF3 (4 プロセス) の CWD が `…\Programs\k-file\`** だった。Inno Setup のショートカットは既定で作業フォルダ = インストール先、`QDesktopServices.openUrl` で開いた子アプリはそれを継承してディレクトリハンドルを保持する → updater の rename が失敗 → 旧スクリプトは無言で旧版を再起動 = 無限ループに見える。修正 `acee514` (ADR-52): `main._leave_install_dir` (配布版のみ、起動直後に CWD をホームへ。引数パスは先に絶対パス化) + `write_updater_script` の rename 5 回リトライ + 失敗時 MessageBox 案内 (`UPDATE_BLOCKED_MESSAGE`)。テスト 223→228。bump `f08f89e` → tag `v1.3.3` → CI test→build→build-mac→Release 全緑。v1.3.2 の Release 自体は正常だった。Mac は `open` 起動で CWD が `/` のため無関係の見込み (未確認)。詳細 §8 2026-12-21 セッション
+- **(前版) `v1.3.2` 正式版を出荷 (2026-12-18)。ウインドウの縁の掴み直し + 事件タブの ◀ ▶。** ①ユーザー報告「ウインドウサイズを変更する掴みがうまくできない」。聞き取りで **Win 機 / 上辺と四隅 / 別の物が反応する**、最大の難点は「**上下を小さくしようとすると矢印は変わるのにウインドウが移動する**」と判明。原因は上辺だけ `TitleBar` が自前判定していたこと (ADR-32 の構成): ↕ カーソルは上端 6px に入った時に付くが、子の `QLabel` (タイトル文字) の上へ降りると TitleBar に move が届かず**カーソルが ↕ のまま残る**。一方 press は位置で判定するので 6px より下では `startSystemMove` = 移動になる。右上隅は掴む場所自体が無く (ADR-32 で非対応と割り切り) × ボタンが反応、左上隅は 6×6px しか無かった。修正 (`a7d7639`、ADR-50): `ResizeGrips` に上辺 + 上の両隅 (L 字 2 枚ずつ) を追加して**四辺四隅を overlay グリップに統一** (グリップ = 固定カーソル + その場で press を受ける widget なので、表示と動作が食い違い得ない)。あわせて `QMainWindow.setContentsMargins(4)` で**中身を 4px 内側へ寄せ**、その帯を Win95 のサイズ変更枠 (ベベル 2px + 灰色面 2px) にした = グリップ (厚み 6px) が × ボタン (y≥6, 右端 ≤ w-6) に一切重ならず、右端スクロールバーとの重なりも 6→2px。最大化中は margin 0 + グリップ非表示。メインウインドウは `TitleBar(self, top_resize=False)` で全面移動専用。**ダイアログ (設定/履歴/事件を開く等) の TitleBar は従来どおり上端リサイズ帯あり** — 同じ食い違いが起こり得るが、ユーザー判断で「いじらなくていい」(2026-12-18) ②ユーザー要望「事件をたくさん開くとタブが見切れる。溢れたら ◀▶ で 1 つずつ動かしたい」。`QTabBar` 内蔵のスクロールボタンは M5 期から有効 (`setUsesScrollButtons(True)`) だったが、幅 16px の平坦な灰色に数 px の三角で、無効側はほぼ見えず**存在に気づけなかった**のが実態。修正 (`68a9985`、ADR-51): `case_pane._TabScrollButtonPainter` (event filter) で内蔵ボタンの Paint だけ横取りし、raised ベベル + 幅 4×高さ 7px の黒三角 (無効側は灰 + 白影の彫り込み、押下で sunken) を描く。幅は QSS `QTabBar#caseTabBar::scroller { width: 36px }` (= 2 個合計、1 個 18px)。1 クリック 1 タブ送り・溢れた時だけ表示は Qt 標準のまま。ツールチップ付き。テスト 217→223 (`test_resize_grips.py` +2、`test_case_tab_scroll.py` 新規 4)。bump `cc154e4` → tag `v1.3.2` → CI 全緑・latest・アセット 5 点。**実機確認は Win / Mac とも未実施。**
 - **(前版) `v1.3.1` 正式版を出荷 (2026-12-10)。横長 PDF のプレビューフリーズ hotfix。** ユーザー報告「特定のファイルを触るとフリーズする」(デスクトップ上の PowerPoint 出力 PDF、960×540pt の横長 2 ページ)。**ファイルは壊れておらず、PDFium の読込・描画も数 ms で正常**。原因は `QPdfView` の **FitToWidth + スクロールバー AsNeeded** の組合せ: 横長ページだと「バー無しでは高さが溢れる → 縦バーを出す → ビューポート幅が減り縮小されて収まる → バーを消す → 幅が戻ってまた溢れる」が Qt 内部で無限に回り、メインスレッドが戻らなくなる (ペイン寸法が境界に嵌った時だけ = 「特定のファイルで固まる」に見える)。実ファイル + 実 `PreviewPane` を offscreen で幅 1px 刻みに掃引して再現 (高さ 800 で幅 650 から viewport リサイズが 1 万回規模、654 でハング)。**修正 = 縦バー常時表示・横バー常時非表示** (`preview_pane._build_pdf_page`、ADR-49)。見た目の変化は「1 ページに収まる PDF でも右端に縦バーが出たまま」のみ。回帰テスト 1 件 (216→217)。fix `0a9ed01` → bump `5d09047` → tag `v1.3.1` → CI test→build→build-mac→Release 全緑。詳細 §8 2026-12-10 セッション
 - **(前版) `v1.3.0` 正式版を出荷 (2026-11-17)。ファンクションキー再編 + クイック起動の可変化 + Ctrl+O 既定全件。** ①クイック起動フォルダを「表示名 + フォルダ」の並び順つきリストに (最大 14 件、`core/quick_launch.py`)。上から **F6/F7/F8/F9**、5 件目以降は **Shift+F6〜F9** → Shift+F1/F3/F4/F5/F11/F12。設定ダイアログに一覧表 (追加/削除/上へ/下へ/参照)。旧 F6 雑記録 / F7 一時保管は自動引継ぎ ②F キーバーに **Shift 段** (Shift 段に登録がある時だけ、Shift 押下中に表示が切り替わる) ③**削除を F8 → F11** へ移し、F11 キーでも動作 (従来 F8 はセルのクリックのみでキーは未結線だった) ④**F1 = ごみ箱を開く** (未実装のヘルプ枠を転用) ⑤**Ctrl+O の既定を全件表示**に、「現在進行中のみ」チェックで絞り込み (200 件上限到達時は件数欄で明示)。テスト 210→216。feat `334d25d` → bump `f59001b` → tag `v1.3.0` → CI test→build→build-mac→Release 全緑。詳細 §8 2026-11-17 セッション
 - **(前版) `v1.2.2` 正式版を出荷 (2026-07-27)。F2 リネームの拡張子保護。** ユーザー報告「F2 で名前を変更するとき拡張子を消してしまうことがあり、そのまま登録が完了して拡張子なしファイルができる」への対応。F2 確定時、新しい名前に**拡張子らしい suffix** (ピリオド + 英数字 1〜10 文字で英字を含む: `.pdf` `.7z` `.kphoto` 等) が無ければ**従前の拡張子を自動付加**する (`core/file_ops.ensure_suffix`)。あえて `.txt` 等へ変更した場合はそのまま尊重。`報告書v1.2` の `.2` や `判決.控訴審` の `.控訴審` は名前の一部と判定して従前の拡張子を補う。適用は F2 の 2 箇所 (事件ペイン / Inbox) の**ファイルのみ** — フォルダ / Shift+F2 は対象外。テスト 204→210。bump `325d573` → tag `v1.2.2` → CI test→build→build-mac→Release 全緑 (prerelease=false / repo の latest / アセット 5 点)。**この v1.2.1→v1.2.2 更新が Mac アプリ内自動更新の初の実機テスト材料** (上記 🔴)。詳細 §8 2026-07-27 セッション
@@ -64,7 +78,7 @@
 - UI 方針: Windows95/98 風 (**MS Gothic 12pt 埋め込みビットマップ** / 灰色 / beveled / 高密度業務アプリ感)。文字の描画は既定ビットマップ (ガタガタ)、表示→文字の描画 で 中間/なめらか に手動切替可 (ADR-31)。ウインドウは frameless だが Win95/98 風 **2 段 4 色 raised 外枠** (外側 #DFDFDF/#000000 + 内側 #FFFFFF/#808080) + 全辺/全角リサイズを自前実装 (ADR-32/33)
 - リポジトリ: https://github.com/windom21-cpu/k-file (public)
 - 配布: GitHub Releases (zip、`dist/k-file/` フォルダごと) + **自動アップデート機構 (案②)** で起動時通知 → 1 クリック DL → 再起動で新版反映
-- テスト: **210 件** (2026-07-01 に ui_scale 19 件追加、2026-07-08 に `_apply_ui_scale` の env クリア回帰 3 件追加、2026-07-10 に font_fallback 4 件追加、2026-07-15 に case_parse (NFD) 5 件 + case_repo NFC 1 件 + updater_mac 10 件追加、2026-07-27 に file_ops `ensure_suffix` 6 件追加。Win venv は symlink 2 件 skip) (`tests/test_file_ops.py` / `test_undo_ops.py` / `test_inbox_watcher.py` / `test_case_repo.py` / `test_version.py` / `test_updater.py` / `test_updater_mac.py` / `test_preview.py` / `test_folder_scanner.py` / `test_font_strategy.py` / `test_resize_grips.py` / `test_ipc.py` / `test_pane_layout.py` / `test_clipboard_ops.py` / `test_ui_scale.py` / `test_font_fallback.py` / `test_case_parse.py`)。Win venv は symlink 2 件 skip、Linux python3 / CI / Mac では全 210 緑 (Mac は symlink テストも走る)。⚠ `test_updater_mac.py` は生成した sh を実行するため **Windows では全件 skip** (/bin/sh が無い。CI の test ジョブは ubuntu なので必ず走る)。`tests/conftest.py` で widget 対応 QApplication を 1 つ先に用意 (QGuiApplication との衝突で QWidget テストがクラッシュするのを回避)。ローカル実行: `QT_QPA_PLATFORM=offscreen .venv/Scripts/python.exe -m pytest`。**CI は test ジョブ (ubuntu/offscreen で pytest) → 緑時のみ build (`needs: test`、commit `9f45d6e`)** = 壊れた版は自動配布されない。⚠ `test_ipc.py` は本番と同じ単一インスタンスキー (`k-file-instance-v1`) を使うため、**k-file 実機が起動中だと衝突して落ちる** (テスト分離の TODO)。⚠ **offscreen の自動テストでグローバル `QApplication.clipboard()` を触ると終了時 segfault** するため、clipboard 系は mime レベル (`build_file_mime`/`parse_file_mime`) で検証 (ADR-41)
+- テスト: **228 件** (2026-07-01 に ui_scale 19 件追加、2026-07-08 に `_apply_ui_scale` の env クリア回帰 3 件追加、2026-07-10 に font_fallback 4 件追加、2026-07-15 に case_parse (NFD) 5 件 + case_repo NFC 1 件 + updater_mac 10 件追加、2026-07-27 に file_ops `ensure_suffix` 6 件追加。Win venv は symlink 2 件 skip) (`tests/test_file_ops.py` / `test_undo_ops.py` / `test_inbox_watcher.py` / `test_case_repo.py` / `test_version.py` / `test_updater.py` / `test_updater_mac.py` / `test_preview.py` / `test_folder_scanner.py` / `test_font_strategy.py` / `test_resize_grips.py` / `test_ipc.py` / `test_pane_layout.py` / `test_clipboard_ops.py` / `test_ui_scale.py` / `test_font_fallback.py` / `test_case_parse.py`)。Win venv は symlink 2 件 skip、Linux python3 / CI / Mac では全 210 緑 (Mac は symlink テストも走る)。⚠ `test_updater_mac.py` は生成した sh を実行するため **Windows では全件 skip** (/bin/sh が無い。CI の test ジョブは ubuntu なので必ず走る)。`tests/conftest.py` で widget 対応 QApplication を 1 つ先に用意 (QGuiApplication との衝突で QWidget テストがクラッシュするのを回避)。ローカル実行: `QT_QPA_PLATFORM=offscreen .venv/Scripts/python.exe -m pytest`。**CI は test ジョブ (ubuntu/offscreen で pytest) → 緑時のみ build (`needs: test`、commit `9f45d6e`)** = 壊れた版は自動配布されない。⚠ `test_ipc.py` は本番と同じ単一インスタンスキー (`k-file-instance-v1`) を使うため、**k-file 実機が起動中だと衝突して落ちる** (テスト分離の TODO)。⚠ **offscreen の自動テストでグローバル `QApplication.clipboard()` を触ると終了時 segfault** するため、clipboard 系は mime レベル (`build_file_mime`/`parse_file_mime`) で検証 (ADR-41)
 
 ---
 
@@ -1008,6 +1022,56 @@ v1.2.2 出荷後の「業務並走・報告ベースの小改修」段階を踏�
   (§2 禁止事項。レトロ UI と最速投入という価値の根)
 - 差分更新 (案③) — 業務アプリでは更新途中の起動不能リスクが勝る。zip 全体更新 + SHA256 で十分
 - ksystemz.db への書き込み — Dropbox 同期下で競合。B-1〜B-4 も読むだけで成立させる
+
+### 2026-12-21 セッション: 自動アップデートの失敗ループ修正 → `v1.3.3` 正式リリース
+
+**この日やったこと** (Win 機の WSL 側セッション。ユーザー報告 1 件):
+
+#### 「更新しても更新しても 1.3.2 の更新を求められる」(ADR-52、`acee514`)
+- **調査の順路** (次に同種の報告が来たらこの順で):
+  1. `%APPDATA%\k-file\updates\updater.log` を見る → 12/18 20:35・12/21 12:59・12/21 20:37 の 3 回
+     `ERROR rename failed: ファイルが別のプロセスで使用されているため…` (それ以前は全部
+     `update applied OK`)。= DL も SHA256 も通っており、**旧フォルダの退避だけが失敗**
+  2. インストール先 (`%LOCALAPPDATA%\Programs\k-file`) の exe で動いているプロセスは k-file 自身のみ
+  3. **全プロセスの CWD を読む** (PowerShell + NtQueryInformationProcess で PEB を読む使い捨て
+     スクリプト) → **K-PDF3 の 4 プロセス (12/21 12:51 起動) の CWD が `…\Programs\k-file\`**
+- **原因**: Inno Setup の `[Icons]` は WorkingDir 未指定だと作業フォルダ = `{app}`。k-file が
+  `QDesktopServices.openUrl` (ShellExecute) で開いたアプリは k-file の CWD を継承し、Windows は
+  プロセスの CWD にディレクトリハンドルを張り続ける → `Rename-Item $install` が共有違反。
+  旧 updater は rename 失敗時に**ログだけ書いて旧版を起動し直す**ため、ユーザーには
+  「更新したのにまた求められる」としか見えなかった。過去の更新が通っていたのは、たまたま
+  子アプリを閉じていたか、updater 経由の再起動後 (CWD=%TEMP%) に開いた子だったため
+- **修正**:
+  - `main._leave_install_dir()` — 配布版 (frozen) で CWD がインストール先かその配下なら
+    `Path.home()` へ `chdir`。`main()` で `parse_initial_paths` の直後に呼ぶ。
+    `parse_initial_paths` は相対パス引数が狂わないよう**絶対パスを返す**ように変更
+  - `write_updater_script` — rename を 1 秒間隔で 5 回までリトライ。全滅したら TopMost の
+    MessageBox (`UPDATE_BLOCKED_MESSAGE`: 「k-file から開いたアプリを閉じてからもう一度」) を
+    出してから旧版を起動
+- **検証**: `test_main_args.py` に 5 件追加 (インストール先 / 配下から脱出・無関係な CWD は不変・
+  dev 実行は no-op・絶対パス化)、`test_updater.py` に案内文言の回帰ガード。生成した ps1 は
+  PowerShell の Parser で構文エラー 0 を確認。**MessageBox の実表示と、子アプリを開いたままの
+  実更新は未検証** (自己更新の宿命で、確かめるには v1.3.3 稼働中にさらに次の版が要る)
+- **ユーザーへの案内 (済)**: 今回だけは K-PDF3 を全部閉じてから [更新...]。K-PDF3 は未保存作業の
+  恐れがあるので AI 側からは終了させていない
+
+#### リリース
+- fix `acee514` → bump `f08f89e` → tag `v1.3.3` → CI test→build→build-mac→Release 全緑。
+  アセット 5 点、prerelease=false / repo の latest。テスト 223→228
+- 12/18 の HANDOVER push (`94dae1a`) の CI が build-mac「cancelled」で failure 表示になっていたが、
+  タグ側の run は成功しており Release に影響なし。今回の run は 3 ジョブとも成功
+- 環境メモ: WSL から Win venv でのテストは従来どおり `test_font_fallback` 1 件が落ちる
+  (修正前から同じ)。k-file 実機が起動中だったので `test_ipc.py` は `--deselect` した
+
+**残る課題**:
+1. **Win 機を v1.3.3 に上げる** (K-PDF3 等を閉じて [更新...]) → バージョン表示で確認
+2. **次の版を出した時**に、K-PDF3 を開いたままでも更新が通ることを確認 (ADR-52 の実機消込)
+3. **Mac 実機のアプリ内自動更新 Phase 3 チェック** (`docs/MAC.md`) — 依然未実施。v1.2.1 → v1.3.3 で通す
+4. v1.3.2 (縁の掴み / ◀ ▶) / v1.3.1 (横長 PDF) / v1.3.0 (F キー再編) の Win 実機確認も未実施のまま
+5. K-PDF3 側にも同じ罠がある可能性 (K-PDF3 から開いた子アプリが K-PDF3 のフォルダを掴む) — 未調査
+6. コード署名 (Windows) — 恒久の残課題
+
+---
 
 ### 2026-12-18 セッション: ウインドウの縁の掴み直し + 事件タブの ◀ ▶ → `v1.3.2` 正式リリース
 
@@ -2591,6 +2655,19 @@ git config --global user.email "279377893+windom21-cpu@users.noreply.github.com"
   自前ボタンで再実装すると同期ずれの温床になる。見た目だけが問題なので見た目だけ直す。
 - **注意**: `::scroller { width }` は**ボタン 2 個の合計幅**。内蔵ボタンは objectName
   `ScrollLeftButton` / `ScrollRightButton` の `QToolButton` で、QTabBar 生成時から存在する。
+
+### ADR-52: 配布版は起動直後に CWD をインストール先の外へ出す + updater は rename 失敗を黙らない (2026-12-21)
+- **経緯**: 「更新しても更新しても求められる」(Win 機、v1.3.1→v1.3.2)。k-file から開いた K-PDF3 が
+  CWD (=インストール先) を継承して掴み続け、updater の旧フォルダ rename が失敗 → 無言で旧版再起動。
+- **決定**: ①`main._leave_install_dir` で配布版は起動直後に `chdir(Path.home())` ②updater は
+  rename を 5 回リトライし、駄目なら MessageBox で理由と対処を出してから旧版を起動する。
+- **なぜ**: Windows はプロセスの CWD にディレクトリハンドルを張るため、子アプリが 1 つでも残ると
+  フォルダ丸ごと入れ替え型 (案②) の更新は必ず失敗する。インストーラ側で WorkingDir を変える手も
+  あるが、zip 手動展開や既存ショートカットには効かないのでアプリ側で断つ。失敗の無言復帰は
+  「自動更新が壊れた」としか見えず原因に辿り着けないので、必ず案内する。
+- **注意**: k-file 内で相対パスを CWD 基準で解決してはいけない (CWD はホームになる)。リソースは
+  `_base_path()`、引数は `parse_initial_paths` が絶対パス化済。**新たに子プロセスを起こす時は
+  `cwd=` をインストール先にしない** (既存の updater / relaunch は `%TEMP%`)。
 
 ---
 
