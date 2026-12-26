@@ -14,7 +14,7 @@
 ### 想定読者
 あなた = **K-SystemZ の開発を担当する AI**。
 
-K-SystemZ はユーザー (sk21.lawyer@gmail.com、法律実務家) が Win 機ローカルで
+K-SystemZ はユーザー (法律実務家) が Win 機ローカルで
 開発している事件管理システム (FastAPI + React + SQLite)。あなたはそこで
 動いている開発 AI として、ユーザーが進めている **k-file 連携** に必要な
 K-SystemZ 側の改修を担当する。
@@ -515,7 +515,7 @@ GitHub Actions (CI ビルド)
 
 ## 10. 連絡先・関連プロジェクト
 
-- **ユーザー**: sk21.lawyer@gmail.com (法律実務家、Win/Linux 両機を運用)
+- **ユーザー**: 法律実務家 (Win/Linux 両機を運用)
 - **k-file プロジェクト**: https://github.com/windom21-cpu/k-file
 - **k-file 本体引き継ぎ書**: `HANDOVER.md` (リポジトリルート、ユーザーから抜粋を渡してもらう)
 - **K-SystemZ 引き継ぎ書** (Win 機側 = あなたの足下): K-SystemZ プロジェクト内の

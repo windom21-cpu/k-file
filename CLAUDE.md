@@ -4,7 +4,7 @@ Python + PySide6 で .exe 配布する業務用デスクトップアプリ。
 Windows95/98 風レトロ UI (MS UI Gothic / 灰色基調 / beveled / 高密度) を最優先する。
 
 ## ユーザー前提
-- ユーザーは法律実務家 (sk21.lawyer@gmail.com)、プログラミングは素人前提。
+- ユーザーは法律実務家、プログラミングは素人前提。
 - メイン機は Linux (Ubuntu Wayland)、配布動作確認は Win 機。
 - 作業フロー: 本機 (Linux) で実装 → GitHub push → CI で .exe ビルド → Win 機で DL/試用 → Win 機でも修正 push → 本機 pull → 続行。
 
